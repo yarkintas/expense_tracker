@@ -1,47 +1,69 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:provider/provider.dart';
 import 'providers/expense_provider.dart';
 import 'screens/home_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await initializeDateFormatting('tr', null);
-  await initializeDateFormatting('en', null);
-  runApp(
-    MultiProvider(
-      providers: [
-        ChangeNotifierProvider(create: (_) => ExpenseProvider()),
-      ],
-      child: const ExpenseTrackerApp(),
-    ),
-  );
+  await initializeDateFormatting('tr_TR', null);
+  runApp(const ExpenseTrackerApp());
 }
 
 class ExpenseTrackerApp extends StatelessWidget {
-  const ExpenseTrackerApp({super.key});
+  final ExpenseProvider? provider;
+
+  const ExpenseTrackerApp({super.key, this.provider});
+
+  @override
+  Widget build(BuildContext context) {
+    final injectedProvider = provider;
+    if (injectedProvider != null) {
+      return ChangeNotifierProvider<ExpenseProvider>.value(
+        value: injectedProvider,
+        child: const _ExpenseTrackerView(),
+      );
+    }
+
+    return ChangeNotifierProvider<ExpenseProvider>(
+      create: (_) => ExpenseProvider(),
+      child: const _ExpenseTrackerView(),
+    );
+  }
+}
+
+class _ExpenseTrackerView extends StatelessWidget {
+  const _ExpenseTrackerView();
 
   @override
   Widget build(BuildContext context) {
     final themeMode = context.watch<ExpenseProvider>().themeMode;
-    
+
+    const seedColor = Color(0xFFFF8F00);
+    final lightScheme = ColorScheme.fromSeed(
+      seedColor: seedColor,
+      brightness: Brightness.light,
+    );
+    final darkScheme = ColorScheme.fromSeed(
+      seedColor: seedColor,
+      brightness: Brightness.dark,
+    );
+
     return MaterialApp(
       title: 'Harcama Takibi',
       debugShowCheckedModeBanner: false,
       themeMode: themeMode,
       theme: ThemeData(
-        brightness: Brightness.light,
-        primarySwatch: Colors.amber,
-        scaffoldBackgroundColor: Colors.grey.shade100,
-        cardColor: Colors.white,
         useMaterial3: true,
+        colorScheme: lightScheme,
+        scaffoldBackgroundColor: const Color(0xFFF5F5F5),
+        cardColor: Colors.white,
       ),
       darkTheme: ThemeData(
-        brightness: Brightness.dark,
-        primarySwatch: Colors.amber,
+        useMaterial3: true,
+        colorScheme: darkScheme,
         scaffoldBackgroundColor: const Color(0xFF121212),
         cardColor: const Color(0xFF1E1E1E),
-        useMaterial3: true,
       ),
       home: const HomeScreen(),
     );

@@ -12,36 +12,66 @@ class CategoryModel {
     required this.icon,
     required this.color,
   });
-
-  Map<String, dynamic> toJson() {
-    return {
-      'id': id,
-      'name': name,
-      'iconCodePoint': icon.codePoint,
-      'iconFontFamily': icon.fontFamily,
-      'colorValue': color.value,
-    };
-  }
-
-  factory CategoryModel.fromJson(Map<String, dynamic> json) {
-    return CategoryModel(
-      id: json['id'],
-      name: json['name'],
-      icon: IconData(
-        json['iconCodePoint'],
-        fontFamily: json['iconFontFamily'],
-      ),
-      color: Color(json['colorValue']),
-    );
-  }
 }
 
-final List<CategoryModel> defaultCategories = [
-  const CategoryModel(id: '1', name: 'Gıda', icon: Icons.restaurant, color: Colors.orange),
-  const CategoryModel(id: '2', name: 'Ulaşım', icon: Icons.directions_car, color: Colors.blue),
-  const CategoryModel(id: '3', name: 'Eğlence', icon: Icons.sports_esports, color: Colors.purple),
-  const CategoryModel(id: '4', name: 'Sağlık', icon: Icons.favorite, color: Colors.red),
-  const CategoryModel(id: '5', name: 'Alışveriş', icon: Icons.shopping_bag, color: Colors.teal),
-  const CategoryModel(id: '6', name: 'Maaş/Gelir', icon: Icons.account_balance_wallet, color: Colors.green),
-  const CategoryModel(id: '7', name: 'Diğer', icon: Icons.more_horiz, color: Colors.grey),
+const CategoryModel fallbackCategory = CategoryModel(
+  id: '7',
+  name: 'Diğer',
+  icon: Icons.more_horiz,
+  color: Colors.grey,
+);
+
+const List<CategoryModel> defaultCategories = [
+  CategoryModel(
+    id: '1',
+    name: 'Gıda',
+    icon: Icons.restaurant,
+    color: Colors.orange,
+  ),
+  CategoryModel(
+    id: '2',
+    name: 'Ulaşım',
+    icon: Icons.directions_car,
+    color: Colors.blue,
+  ),
+  CategoryModel(
+    id: '3',
+    name: 'Eğlence',
+    icon: Icons.sports_esports,
+    color: Colors.purple,
+  ),
+  CategoryModel(
+    id: '4',
+    name: 'Sağlık',
+    icon: Icons.favorite,
+    color: Colors.red,
+  ),
+  CategoryModel(
+    id: '5',
+    name: 'Alışveriş',
+    icon: Icons.shopping_bag,
+    color: Colors.teal,
+  ),
+  CategoryModel(
+    id: '6',
+    name: 'Maaş / Gelir',
+    icon: Icons.account_balance_wallet,
+    color: Colors.green,
+  ),
+  fallbackCategory,
+  CategoryModel(
+    id: '8',
+    name: 'Fatura',
+    icon: Icons.receipt_long,
+    color: Colors.indigo,
+  ),
 ];
+
+CategoryModel categoryById(String id) {
+  for (final category in defaultCategories) {
+    if (category.id == id) {
+      return category;
+    }
+  }
+  return fallbackCategory;
+}

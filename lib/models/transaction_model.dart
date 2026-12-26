@@ -9,7 +9,6 @@ class TransactionModel {
   final String categoryId;
   final DateTime date;
   final TransactionType type;
-  final String currency; // 'TRY', 'USD', 'EUR', 'GBP'
 
   TransactionModel({
     String? id,
@@ -18,8 +17,25 @@ class TransactionModel {
     required this.categoryId,
     required this.date,
     required this.type,
-    this.currency = 'TRY',
   }) : id = id ?? const Uuid().v4();
+
+  TransactionModel copyWith({
+    String? id,
+    String? title,
+    double? amount,
+    String? categoryId,
+    DateTime? date,
+    TransactionType? type,
+  }) {
+    return TransactionModel(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      amount: amount ?? this.amount,
+      categoryId: categoryId ?? this.categoryId,
+      date: date ?? this.date,
+      type: type ?? this.type,
+    );
+  }
 
   Map<String, dynamic> toJson() {
     return {
@@ -28,20 +44,20 @@ class TransactionModel {
       'amount': amount,
       'categoryId': categoryId,
       'date': date.toIso8601String(),
-      'type': type == TransactionType.expense ? 'expense' : 'income',
-      'currency': currency,
+      'type': type == TransactionType.income ? 'income' : 'expense',
     };
   }
 
   factory TransactionModel.fromJson(Map<String, dynamic> json) {
     return TransactionModel(
-      id: json['id'],
-      title: json['title'],
+      id: json['id'] as String?,
+      title: json['title'] as String,
       amount: (json['amount'] as num).toDouble(),
-      categoryId: json['categoryId'],
-      date: DateTime.parse(json['date']),
-      type: json['type'] == 'expense' ? TransactionType.expense : TransactionType.income,
-      currency: json['currency'] ?? 'TRY', // Default for older data
+      categoryId: json['categoryId'] as String,
+      date: DateTime.parse(json['date'] as String),
+      type: json['type'] == 'income'
+          ? TransactionType.income
+          : TransactionType.expense,
     );
   }
 }
