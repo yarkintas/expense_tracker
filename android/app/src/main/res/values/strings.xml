@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Harcama Takibi Özeti</string>
+    <string name="widget_description">Aylık bakiye, gelir, gider özeti ve hızlı işlem ekleme</string>
+    <string name="shortcut_add_expense_short">Gider Ekle</string>
+    <string name="shortcut_add_expense_long">Hızlı Gider Ekle</string>
+    <string name="shortcut_add_income_short">Gelir Ekle</string>
+    <string name="shortcut_add_income_long">Hızlı Gelir Ekle</string>
+</resources>

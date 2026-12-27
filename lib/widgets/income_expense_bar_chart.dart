@@ -10,11 +10,13 @@ enum ChartFilter { daily, weekly, monthly }
 class IncomeExpenseBarChart extends StatefulWidget {
   final List<TransactionModel> transactions;
   final DateTime? referenceDate;
+  final bool isPrivacyMode;
 
   const IncomeExpenseBarChart({
     super.key,
     required this.transactions,
     this.referenceDate,
+    this.isPrivacyMode = false,
   });
 
   @override
@@ -92,7 +94,7 @@ class _IncomeExpenseBarChartState extends State<IncomeExpenseBarChart> {
           if (_normalizeDay(tx.date) == targetDay) {
             if (tx.type == TransactionType.income) {
               income += tx.amount;
-            } else {
+            } else if (tx.type == TransactionType.expense) {
               expense += tx.amount;
             }
           }
@@ -118,7 +120,7 @@ class _IncomeExpenseBarChartState extends State<IncomeExpenseBarChart> {
           if (!txDay.isBefore(weekStart) && txDay.isBefore(weekEndExclusive)) {
             if (tx.type == TransactionType.income) {
               income += tx.amount;
-            } else {
+            } else if (tx.type == TransactionType.expense) {
               expense += tx.amount;
             }
           }
@@ -143,7 +145,7 @@ class _IncomeExpenseBarChartState extends State<IncomeExpenseBarChart> {
               tx.date.month == targetDate.month) {
             if (tx.type == TransactionType.income) {
               income += tx.amount;
-            } else {
+            } else if (tx.type == TransactionType.expense) {
               expense += tx.amount;
             }
           }
@@ -180,9 +182,10 @@ class _IncomeExpenseBarChartState extends State<IncomeExpenseBarChart> {
               vertical: 6,
             ),
             getTooltipItem: (group, groupIndex, rod, rodIndex) {
-              final periodTitle = groupIndex >= 0 && groupIndex < tooltipLabels.length
-                  ? tooltipLabels[groupIndex]
-                  : '';
+              final periodTitle =
+                  groupIndex >= 0 && groupIndex < tooltipLabels.length
+                      ? tooltipLabels[groupIndex]
+                      : '';
               final kind = rodIndex == 0 ? 'Gelir' : 'Gider';
               final color =
                   rodIndex == 0 ? palette.heroIncome : palette.heroExpense;
@@ -195,7 +198,8 @@ class _IncomeExpenseBarChartState extends State<IncomeExpenseBarChart> {
                 ),
                 children: [
                   TextSpan(
-                    text: '$kind: ${Formatters.currency(rod.toY)}',
+                    text:
+                        '$kind: ${Formatters.currency(rod.toY, masked: widget.isPrivacyMode)}',
                     style: TextStyle(
                       color: color,
                       fontSize: 12,
@@ -225,7 +229,7 @@ class _IncomeExpenseBarChartState extends State<IncomeExpenseBarChart> {
                   return const SizedBox.shrink();
                 }
                 return Text(
-                  Formatters.compact(value),
+                  widget.isPrivacyMode ? '•••' : Formatters.compact(value),
                   style: TextStyle(
                     color: palette.textMuted,
                     fontSize: 10,

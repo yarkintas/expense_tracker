@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../models/account_model.dart';
 import '../models/budget_model.dart';
 import '../models/category_model.dart';
-import '../models/recurring_rule_model.dart';
 import '../models/transaction_model.dart';
 import '../providers/expense_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/add_transaction_bottom_sheet.dart';
 import '../widgets/income_expense_bar_chart.dart';
+import '../widgets/period_selector.dart';
 import '../widgets/spending_chart.dart';
 import '../widgets/summary_card.dart';
 import '../widgets/transaction_item.dart';
@@ -47,12 +48,28 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openTransactionSheet({TransactionModel? existingTransaction}) {
+    final provider = context.read<ExpenseProvider>();
+    final messenger = ScaffoldMessenger.of(context);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => AddTransactionBottomSheet(
         existingTransaction: existingTransaction,
+        onInstallmentGroupDeleted: (removed) {
+          if (removed.isEmpty) return;
+          messenger
+            ..clearSnackBars()
+            ..showSnackBar(
+              SnackBar(
+                content: Text('${removed.length} taksit silindi'),
+                action: SnackBarAction(
+                  label: 'Geri Al',
+                  onPressed: () => provider.restoreTransactions(removed),
+                ),
+              ),
+            );
+        },
       ),
     );
   }
@@ -83,10 +100,12 @@ class _HomeScreenState extends State<HomeScreen> {
     provider.clearFilters();
   }
 
-  List<_ListEntry> _buildGroupedEntries(List<TransactionModel> transactions) {
+  List<_ListEntry> _buildGroupedEntries(
+    List<TransactionModel> transactions,
+    DateTime now,
+  ) {
     final entries = <_ListEntry>[];
     String? lastHeader;
-    final now = DateTime.now();
 
     for (final tx in transactions) {
       final header = Formatters.dayGroupHeader(tx.date, now: now);
@@ -118,16 +137,20 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
+    final isPrivacyMode = provider.isPrivacyMode;
     final periodTransactions = provider.periodTransactions;
     final filteredTransactions = provider.filteredTransactions;
-    final groupedEntries = _buildGroupedEntries(filteredTransactions);
+    final groupedEntries =
+        _buildGroupedEntries(filteredTransactions, provider.currentNow);
     final overallBudget = provider.overallBudget;
-    final pendingRules = provider.pendingManualRecurringRules;
+    final pendingOccurrences = provider.pendingManualOccurrences;
     final selectedMonth = provider.selectedMonth;
     final topCategory = provider.topExpenseCategory;
 
-    // Categories appearing in current period (for quick filter chips).
-    final periodCatIds = periodTransactions.map((t) => t.categoryId).toSet();
+    final periodCatIds = periodTransactions
+        .where((t) => !t.isTransfer)
+        .map((t) => t.categoryId)
+        .toSet();
     final filterCategories = provider.categories
         .where(
           (c) =>
@@ -143,6 +166,16 @@ class _HomeScreenState extends State<HomeScreen> {
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         actions: [
+          IconButton(
+            tooltip: isPrivacyMode ? 'Tutarları Göster' : 'Tutarları Gizle',
+            color: isPrivacyMode ? palette.accent : palette.textSecondary,
+            icon: Icon(
+              isPrivacyMode
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined,
+            ),
+            onPressed: provider.togglePrivacyMode,
+          ),
           IconButton(
             tooltip: isDark ? 'Aydınlık Tema' : 'Karanlık Tema',
             color: palette.textSecondary,
@@ -161,8 +194,9 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
             sliver: SliverList.list(
               children: [
-                _PeriodSelector(
+                PeriodSelector(
                   selectedMonth: selectedMonth,
+                  fallbackMonth: provider.activeBudgetMonth,
                   onPrevious: provider.goToPreviousMonth,
                   onNext: provider.goToNextMonth,
                   onToggleAllTime: () {
@@ -182,11 +216,21 @@ class _HomeScreenState extends State<HomeScreen> {
                       ? 'Toplam Bakiye'
                       : 'Dönem Bakiyesi',
                   expenseChangePercent: provider.expenseChangePercent,
+                  isPrivacyMode: isPrivacyMode,
                 ),
-                if (pendingRules.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                _AccountsStrip(
+                  accounts: provider.accounts,
+                  selectedAccountId: provider.accountFilter,
+                  isPrivacyMode: isPrivacyMode,
+                  balanceFor: provider.balanceForAccount,
+                  onAccountTap: provider.toggleAccountFilter,
+                ),
+                if (pendingOccurrences.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   _PendingRecurringBanner(
-                    rules: pendingRules,
+                    items: pendingOccurrences,
+                    isPrivacyMode: isPrivacyMode,
                     onApply: (ruleId) async {
                       await provider.applyRecurringRuleNow(ruleId);
                     },
@@ -201,6 +245,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     budget: overallBudget,
                     spent: provider.spentForBudget(overallBudget),
                     monthLabel: Formatters.monthYear(provider.activeBudgetMonth),
+                    isPrivacyMode: isPrivacyMode,
                   ),
                 ],
                 const SizedBox(height: 20),
@@ -252,12 +297,15 @@ class _HomeScreenState extends State<HomeScreen> {
                         if (_selectedChartTab == _ChartTab.cashFlow)
                           IncomeExpenseBarChart(
                             transactions: provider.transactions,
+                            referenceDate: provider.chartReferenceDate,
+                            isPrivacyMode: isPrivacyMode,
                           )
                         else
                           SpendingChart(
                             transactions: periodTransactions,
                             categories: provider.categories,
                             selectedCategoryId: provider.categoryFilter,
+                            isPrivacyMode: isPrivacyMode,
                             onCategoryTap: provider.toggleCategoryFilter,
                           ),
                         if (provider.periodExpense > 0) ...[
@@ -267,6 +315,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           _QuickStatsStrip(
                             dailyAverage: provider.dailyAverageExpense,
                             topCategory: topCategory,
+                            isPrivacyMode: isPrivacyMode,
                           ),
                         ],
                       ],
@@ -277,7 +326,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     controller: _searchController,
                     onChanged: provider.setSearchQuery,
                     decoration: InputDecoration(
-                      hintText: 'Başlık, kategori veya not ara...',
+                      hintText: 'Başlık, kategori, hesap veya not ara...',
                       hintStyle: TextStyle(color: palette.textMuted),
                       prefixIcon: Icon(Icons.search, color: palette.textMuted),
                       suffixIcon: provider.searchQuery.isNotEmpty
@@ -307,9 +356,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   _QuickFilterRow(
                     typeFilter: provider.typeFilter,
                     categoryFilter: provider.categoryFilter,
+                    accountFilterName: provider.accountFilter != null
+                        ? provider.resolveAccount(provider.accountFilter!).name
+                        : null,
                     categories: filterCategories,
                     onTypeSelected: provider.setTypeFilter,
                     onCategorySelected: provider.toggleCategoryFilter,
+                    onClearAccount: () => provider.setAccountFilter(null),
                     onClearAll: provider.hasActiveFilters
                         ? () => _clearSearchAndFilters(provider)
                         : null,
@@ -388,11 +441,21 @@ class _HomeScreenState extends State<HomeScreen> {
                     case _TransactionEntry(:final transaction):
                       final category = provider.resolveCategory(
                         transaction.categoryId,
-                        type: transaction.type,
+                        type: transaction.isTransfer
+                            ? TransactionType.expense
+                            : transaction.type,
                       );
+                      final account =
+                          provider.resolveAccount(transaction.accountId);
+                      final toAccount = transaction.toAccountId != null
+                          ? provider.resolveAccount(transaction.toAccountId!)
+                          : null;
                       return TransactionItem(
                         transaction: transaction,
                         category: category,
+                        account: account,
+                        toAccount: toAccount,
+                        isPrivacyMode: isPrivacyMode,
                         onTap: () => _openTransactionSheet(
                           existingTransaction: transaction,
                         ),
@@ -414,66 +477,112 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _PeriodSelector extends StatelessWidget {
-  final DateTime? selectedMonth;
-  final VoidCallback onPrevious;
-  final VoidCallback onNext;
-  final VoidCallback onToggleAllTime;
+class _AccountsStrip extends StatelessWidget {
+  final List<AccountModel> accounts;
+  final String? selectedAccountId;
+  final bool isPrivacyMode;
+  final double Function(String accountId) balanceFor;
+  final ValueChanged<String> onAccountTap;
 
-  const _PeriodSelector({
-    required this.selectedMonth,
-    required this.onPrevious,
-    required this.onNext,
-    required this.onToggleAllTime,
+  const _AccountsStrip({
+    required this.accounts,
+    required this.selectedAccountId,
+    required this.isPrivacyMode,
+    required this.balanceFor,
+    required this.onAccountTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final month = selectedMonth;
-    final isAllTime = month == null;
-    final label = isAllTime ? 'Tüm Zamanlar' : Formatters.monthYear(month);
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        color: palette.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: palette.border),
-      ),
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
       child: Row(
         children: [
-          IconButton(
-            tooltip: 'Önceki Ay',
-            visualDensity: VisualDensity.compact,
-            icon: Icon(Icons.chevron_left, color: palette.textSecondary),
-            onPressed: onPrevious,
-          ),
-          Expanded(
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 15,
-                color: palette.textPrimary,
-              ),
+          for (var i = 0; i < accounts.length; i++) ...[
+            if (i > 0) const SizedBox(width: 10),
+            Builder(
+              builder: (context) {
+                final account = accounts[i];
+                final isSelected = selectedAccountId == account.id;
+                final balance = balanceFor(account.id);
+
+                return Material(
+                  color: isSelected
+                      ? palette.accent.withValues(alpha: 0.12)
+                      : palette.card,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: isSelected ? palette.accent : palette.border,
+                      width: isSelected ? 1.5 : 1,
+                    ),
+                  ),
+                  child: InkWell(
+                    onTap: () => onAccountTap(account.id),
+                    borderRadius: BorderRadius.circular(16),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(7),
+                            decoration: BoxDecoration(
+                              color: account.color.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              account.icon,
+                              size: 16,
+                              color: account.color,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                account.name,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  color: isSelected
+                                      ? palette.accent
+                                      : palette.textSecondary,
+                                ),
+                              ),
+                              Text(
+                                Formatters.currency(
+                                  balance,
+                                  masked: isPrivacyMode,
+                                ),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                  color: palette.textPrimary,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
-          ),
-          IconButton(
-            tooltip: 'Sonraki Ay',
-            visualDensity: VisualDensity.compact,
-            icon: Icon(Icons.chevron_right, color: palette.textSecondary),
-            onPressed: onNext,
-          ),
-          const SizedBox(width: 4),
-          FilterChip(
-            label: Text(isAllTime ? 'Bu Ay' : 'Tümü'),
-            selected: isAllTime,
-            showCheckmark: false,
-            visualDensity: VisualDensity.compact,
-            onSelected: (_) => onToggleAllTime(),
-          ),
+          ],
         ],
       ),
     );
@@ -553,11 +662,13 @@ class _OverallBudgetStrip extends StatelessWidget {
   final BudgetModel budget;
   final double spent;
   final String monthLabel;
+  final bool isPrivacyMode;
 
   const _OverallBudgetStrip({
     required this.budget,
     required this.spent,
     required this.monthLabel,
+    required this.isPrivacyMode,
   });
 
   @override
@@ -572,11 +683,13 @@ class _OverallBudgetStrip extends StatelessWidget {
         : ratio >= 0.8
             ? palette.warning
             : palette.accent;
-    final warningText = ratio >= 1.0
-        ? 'Bütçe ${Formatters.currency(spent - budget.monthlyLimit)} aşıldı'
-        : ratio >= 0.8
-            ? 'Limitin %$percent kadarı kullanıldı'
-            : 'Kalan: ${Formatters.currency(budget.monthlyLimit - spent)}';
+    final warningText = isPrivacyMode
+        ? 'Limitin %$percent kadarı kullanıldı'
+        : ratio >= 1.0
+            ? 'Bütçe ${Formatters.currency(spent - budget.monthlyLimit)} aşıldı'
+            : ratio >= 0.8
+                ? 'Limitin %$percent kadarı kullanıldı'
+                : 'Kalan: ${Formatters.currency(budget.monthlyLimit - spent)}';
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -607,7 +720,7 @@ class _OverallBudgetStrip extends StatelessWidget {
                 ),
               ),
               Text(
-                '${Formatters.currency(spent)} / ${Formatters.currency(budget.monthlyLimit)}',
+                '${Formatters.currency(spent, masked: isPrivacyMode)} / ${Formatters.currency(budget.monthlyLimit, masked: isPrivacyMode)}',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -644,12 +757,14 @@ class _OverallBudgetStrip extends StatelessWidget {
 }
 
 class _PendingRecurringBanner extends StatelessWidget {
-  final List<RecurringRuleModel> rules;
+  final List<PendingRecurringOccurrence> items;
+  final bool isPrivacyMode;
   final Future<void> Function(String ruleId) onApply;
   final Future<void> Function(String ruleId) onSkip;
 
   const _PendingRecurringBanner({
-    required this.rules,
+    required this.items,
+    required this.isPrivacyMode,
     required this.onApply,
     required this.onSkip,
   });
@@ -683,7 +798,7 @@ class _PendingRecurringBanner extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          for (final rule in rules)
+          for (final item in items)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(
@@ -693,7 +808,7 @@ class _PendingRecurringBanner extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          rule.title,
+                          item.rule.title,
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
@@ -702,7 +817,7 @@ class _PendingRecurringBanner extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          '${Formatters.currency(rule.amount)} · Her ayın ${rule.dayOfMonth}. günü',
+                          '${Formatters.currency(item.rule.amount, masked: isPrivacyMode)} · ${Formatters.date(item.dueDate)}${item.pendingCount > 1 ? ' (+${item.pendingCount - 1} bekleyen)' : ''}',
                           style: TextStyle(
                             fontSize: 12,
                             color: palette.textMuted,
@@ -713,12 +828,12 @@ class _PendingRecurringBanner extends StatelessWidget {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => onSkip(rule.id),
+                    onPressed: () => onSkip(item.rule.id),
                     child: const Text('Atla'),
                   ),
                   const SizedBox(width: 4),
                   FilledButton(
-                    onPressed: () => onApply(rule.id),
+                    onPressed: () => onApply(item.rule.id),
                     style: FilledButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -737,10 +852,12 @@ class _PendingRecurringBanner extends StatelessWidget {
 class _QuickStatsStrip extends StatelessWidget {
   final double dailyAverage;
   final ({CategoryModel category, double amount})? topCategory;
+  final bool isPrivacyMode;
 
   const _QuickStatsStrip({
     required this.dailyAverage,
     required this.topCategory,
+    required this.isPrivacyMode,
   });
 
   @override
@@ -760,7 +877,7 @@ class _QuickStatsStrip extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                Formatters.currency(dailyAverage),
+                Formatters.currency(dailyAverage, masked: isPrivacyMode),
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
@@ -784,7 +901,7 @@ class _QuickStatsStrip extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${top.category.name} · ${Formatters.currency(top.amount)}',
+                  '${top.category.name} · ${Formatters.currency(top.amount, masked: isPrivacyMode)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -806,17 +923,21 @@ class _QuickStatsStrip extends StatelessWidget {
 class _QuickFilterRow extends StatelessWidget {
   final TransactionType? typeFilter;
   final String? categoryFilter;
+  final String? accountFilterName;
   final List<CategoryModel> categories;
   final ValueChanged<TransactionType?> onTypeSelected;
   final ValueChanged<String> onCategorySelected;
+  final VoidCallback onClearAccount;
   final VoidCallback? onClearAll;
 
   const _QuickFilterRow({
     required this.typeFilter,
     required this.categoryFilter,
+    required this.accountFilterName,
     required this.categories,
     required this.onTypeSelected,
     required this.onCategorySelected,
+    required this.onClearAccount,
     this.onClearAll,
   });
 
@@ -828,12 +949,15 @@ class _QuickFilterRow extends StatelessWidget {
         children: [
           ChoiceChip(
             label: const Text('Tümü'),
-            selected: typeFilter == null && categoryFilter == null,
+            selected: typeFilter == null &&
+                categoryFilter == null &&
+                accountFilterName == null,
             showCheckmark: false,
             onSelected: (_) {
-              onTypeSelected(null);
-              if (categoryFilter != null && onClearAll != null) {
+              if (onClearAll != null) {
                 onClearAll!();
+              } else {
+                onTypeSelected(null);
               }
             },
           ),
@@ -859,6 +983,27 @@ class _QuickFilterRow extends StatelessWidget {
                   : TransactionType.income,
             ),
           ),
+          const SizedBox(width: 8),
+          ChoiceChip(
+            label: const Text('Transfer'),
+            selected: typeFilter == TransactionType.transfer,
+            showCheckmark: false,
+            onSelected: (_) => onTypeSelected(
+              typeFilter == TransactionType.transfer
+                  ? null
+                  : TransactionType.transfer,
+            ),
+          ),
+          if (accountFilterName != null) ...[
+            const SizedBox(width: 8),
+            InputChip(
+              label: Text(accountFilterName!),
+              avatar: const Icon(Icons.account_balance_wallet_outlined, size: 16),
+              selected: true,
+              showCheckmark: false,
+              onDeleted: onClearAccount,
+            ),
+          ],
           for (final category in categories) ...[
             const SizedBox(width: 8),
             FilterChip(

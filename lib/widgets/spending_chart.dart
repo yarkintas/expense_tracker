@@ -10,6 +10,7 @@ class SpendingChart extends StatelessWidget {
   final List<CategoryModel> categories;
   final String? selectedCategoryId;
   final ValueChanged<String>? onCategoryTap;
+  final bool isPrivacyMode;
 
   const SpendingChart({
     super.key,
@@ -17,6 +18,7 @@ class SpendingChart extends StatelessWidget {
     required this.categories,
     this.selectedCategoryId,
     this.onCategoryTap,
+    this.isPrivacyMode = false,
   });
 
   @override
@@ -112,7 +114,10 @@ class SpendingChart extends StatelessWidget {
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        Formatters.currency(totalExpense),
+                        Formatters.currency(
+                          totalExpense,
+                          masked: isPrivacyMode,
+                        ),
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
@@ -146,6 +151,7 @@ class SpendingChart extends StatelessWidget {
             amount: entry.value,
             percent: totalExpense > 0 ? (entry.value / totalExpense) * 100 : 0,
             isSelected: selectedCategoryId == entry.key,
+            isPrivacyMode: isPrivacyMode,
             onTap: onCategoryTap == null
                 ? null
                 : () => onCategoryTap?.call(entry.key),
@@ -160,6 +166,7 @@ class _CategoryLegendRow extends StatelessWidget {
   final double amount;
   final double percent;
   final bool isSelected;
+  final bool isPrivacyMode;
   final VoidCallback? onTap;
 
   const _CategoryLegendRow({
@@ -167,6 +174,7 @@ class _CategoryLegendRow extends StatelessWidget {
     required this.amount,
     required this.percent,
     required this.isSelected,
+    required this.isPrivacyMode,
     required this.onTap,
   });
 
@@ -218,7 +226,7 @@ class _CategoryLegendRow extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Text(
-                Formatters.currency(amount),
+                Formatters.currency(amount, masked: isPrivacyMode),
                 style: TextStyle(
                   fontWeight: FontWeight.w600,
                   color: palette.textPrimary,

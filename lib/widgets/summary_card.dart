@@ -8,6 +8,7 @@ class SummaryCard extends StatelessWidget {
   final double expense;
   final String label;
   final double? expenseChangePercent;
+  final bool isPrivacyMode;
 
   const SummaryCard({
     super.key,
@@ -16,6 +17,7 @@ class SummaryCard extends StatelessWidget {
     required this.expense,
     this.label = 'Toplam Bakiye',
     this.expenseChangePercent,
+    this.isPrivacyMode = false,
   });
 
   @override
@@ -55,7 +57,7 @@ class SummaryCard extends StatelessWidget {
                   ),
                 ),
               ),
-              if (change != null)
+              if (change != null && !isPrivacyMode)
                 _ComparisonPill(
                   changePercent: change,
                   incomeColor: palette.heroIncome,
@@ -71,7 +73,7 @@ class SummaryCard extends StatelessWidget {
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text(
-                Formatters.currency(balance),
+                Formatters.currency(balance, masked: isPrivacyMode),
                 style: TextStyle(
                   color: palette.heroText,
                   fontSize: 32,
@@ -89,6 +91,7 @@ class SummaryCard extends StatelessWidget {
                   icon: Icons.arrow_downward,
                   title: 'Gelir',
                   amount: income,
+                  masked: isPrivacyMode,
                   iconColor: palette.heroIncome,
                   labelColor: palette.heroMuted,
                   valueColor: palette.heroText,
@@ -100,6 +103,7 @@ class SummaryCard extends StatelessWidget {
                   icon: Icons.arrow_upward,
                   title: 'Gider',
                   amount: expense,
+                  masked: isPrivacyMode,
                   iconColor: palette.heroExpense,
                   labelColor: palette.heroMuted,
                   valueColor: palette.heroText,
@@ -163,6 +167,7 @@ class _StatItem extends StatelessWidget {
   final IconData icon;
   final String title;
   final double amount;
+  final bool masked;
   final Color iconColor;
   final Color labelColor;
   final Color valueColor;
@@ -171,6 +176,7 @@ class _StatItem extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.amount,
+    required this.masked,
     required this.iconColor,
     required this.labelColor,
     required this.valueColor,
@@ -205,7 +211,7 @@ class _StatItem extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  Formatters.currency(amount),
+                  Formatters.currency(amount, masked: masked),
                   style: TextStyle(
                     color: valueColor,
                     fontSize: 16,

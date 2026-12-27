@@ -4,6 +4,7 @@ import '../models/budget_model.dart';
 import '../models/transaction_model.dart';
 import '../providers/expense_provider.dart';
 import '../theme/app_theme.dart';
+import '../utils/amount_input_formatter.dart';
 import '../utils/formatters.dart';
 
 class BudgetBottomSheet extends StatefulWidget {
@@ -30,22 +31,46 @@ class _BudgetBottomSheetState extends State<BudgetBottomSheet> {
   @override
   void initState() {
     super.initState();
+    final provider = context.read<ExpenseProvider>();
     final existing = widget.existingBudget;
-    _limitController = TextEditingController(
-      text: existing != null
-          ? Formatters.formatEditableAmount(existing.monthlyLimit)
-          : '',
-    );
+
     if (existing != null) {
       _selectedCategoryId = existing.categoryId;
+      _limitController = TextEditingController(
+        text: Formatters.formatEditableAmount(existing.monthlyLimit),
+      );
     } else if (widget.forceOverall) {
       _selectedCategoryId = null;
+      final existingOverall = provider.overallBudget;
+      _limitController = TextEditingController(
+        text: existingOverall != null
+            ? Formatters.formatEditableAmount(existingOverall.monthlyLimit)
+            : '',
+      );
     } else {
-      final expenseCats = context
-          .read<ExpenseProvider>()
-          .categoriesForType(TransactionType.expense);
-      _selectedCategoryId =
-          expenseCats.isNotEmpty ? expenseCats.first.id : null;
+      final expenseCats = provider.categoriesForType(TransactionType.expense);
+      final budgetedIds = provider.categoryBudgets
+          .map((b) => b.categoryId)
+          .whereType<String>()
+          .toSet();
+      final firstUnused = expenseCats
+          .where((c) => !budgetedIds.contains(c.id))
+          .toList();
+      if (firstUnused.isNotEmpty) {
+        _selectedCategoryId = firstUnused.first.id;
+        _limitController = TextEditingController();
+      } else if (expenseCats.isNotEmpty) {
+        _selectedCategoryId = expenseCats.first.id;
+        final match = provider.budgetForCategory(_selectedCategoryId);
+        _limitController = TextEditingController(
+          text: match != null
+              ? Formatters.formatEditableAmount(match.monthlyLimit)
+              : '',
+        );
+      } else {
+        _selectedCategoryId = null;
+        _limitController = TextEditingController();
+      }
     }
   }
 
@@ -53,6 +78,18 @@ class _BudgetBottomSheetState extends State<BudgetBottomSheet> {
   void dispose() {
     _limitController.dispose();
     super.dispose();
+  }
+
+  void _onScopeChanged(String? value, ExpenseProvider provider) {
+    final nextCategoryId = value == BudgetModel.overallId ? null : value;
+    final existing = provider.budgetForCategory(nextCategoryId);
+    setState(() {
+      _selectedCategoryId = nextCategoryId;
+      if (existing != null) {
+        _limitController.text =
+            Formatters.formatEditableAmount(existing.monthlyLimit);
+      }
+    });
   }
 
   void _submit() {
@@ -72,9 +109,11 @@ class _BudgetBottomSheetState extends State<BudgetBottomSheet> {
     final palette = context.palette;
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final safeBottom = MediaQuery.of(context).padding.bottom;
-    final expenseCategories = context
-        .watch<ExpenseProvider>()
-        .categoriesForType(TransactionType.expense);
+    final provider = context.watch<ExpenseProvider>();
+    final expenseCategories =
+        provider.categoriesForType(TransactionType.expense);
+    final existingForScope =
+        _isEditing ? null : provider.budgetForCategory(_selectedCategoryId);
 
     return Container(
       padding: EdgeInsets.only(
@@ -157,18 +196,34 @@ class _BudgetBottomSheetState extends State<BudgetBottomSheet> {
                 ],
                 onChanged: _isEditing
                     ? null
-                    : (value) {
-                        setState(() {
-                          _selectedCategoryId =
-                              value == BudgetModel.overallId ? null : value;
-                        });
-                      },
+                    : (value) => _onScopeChanged(value, provider),
               ),
+              if (existingForScope != null) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(Icons.info_outline, size: 15, color: palette.warning),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Bu kapsamda mevcut limit var; kaydedildiğinde güncellenecek.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: palette.warning,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 16),
               TextFormField(
                 controller: _limitController,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: const [
+                  TurkishAmountInputFormatter(allowExpressions: false),
+                ],
                 decoration: InputDecoration(
                   labelText: 'Aylık Limit (₺)',
                   prefixIcon: const Icon(Icons.currency_lira),
@@ -197,7 +252,9 @@ class _BudgetBottomSheetState extends State<BudgetBottomSheet> {
                   ),
                 ),
                 child: Text(
-                  _isEditing ? 'Güncelle' : 'Kaydet',
+                  (_isEditing || existingForScope != null)
+                      ? 'Güncelle'
+                      : 'Kaydet',
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,

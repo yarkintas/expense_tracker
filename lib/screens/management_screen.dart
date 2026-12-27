@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../models/account_model.dart';
 import '../models/category_model.dart';
 import '../models/recurring_rule_model.dart';
 import '../models/transaction_model.dart';
@@ -8,6 +9,7 @@ import '../providers/expense_provider.dart';
 import '../services/backup_file_helper.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import '../widgets/account_bottom_sheet.dart';
 import '../widgets/category_bottom_sheet.dart';
 import '../widgets/recurring_rule_bottom_sheet.dart';
 
@@ -40,6 +42,15 @@ class _ManagementScreenState extends State<ManagementScreen> {
     );
   }
 
+  void _openAccountSheet({AccountModel? existing}) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => AccountBottomSheet(existingAccount: existing),
+    );
+  }
+
   void _openRecurringSheet({RecurringRuleModel? existing}) {
     showModalBottomSheet<void>(
       context: context,
@@ -47,6 +58,60 @@ class _ManagementScreenState extends State<ManagementScreen> {
       backgroundColor: Colors.transparent,
       builder: (_) => RecurringRuleBottomSheet(existingRule: existing),
     );
+  }
+
+  Future<void> _toggleBiometricLock(bool targetValue) async {
+    final provider = context.read<ExpenseProvider>();
+    final available = await provider.biometricAuthService.isAvailable();
+    if (!available) {
+      _showSnack('Bu cihazda parmak izi veya cihaz kilidi desteklenmiyor.');
+      return;
+    }
+
+    provider.suppressNextLock();
+    final verified = await provider.biometricAuthService.authenticate(
+      reason: targetValue
+          ? 'Biyometrik kilidi etkinleştirmek için doğrulayın'
+          : 'Biyometrik kilidi kapatmak için doğrulayın',
+    );
+    if (!verified || !mounted) return;
+
+    await provider.setBiometricLockEnabled(targetValue);
+    _showSnack(
+      targetValue
+          ? 'Biyometrik / cihaz kilidi etkinleştirildi.'
+          : 'Biyometrik / cihaz kilidi kapatıldı.',
+    );
+  }
+
+  Future<void> _confirmDeleteAccount(AccountModel account) async {
+    final provider = context.read<ExpenseProvider>();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Hesabı Sil'),
+        content: Text(
+          '"${account.name}" hesabı silinecek. Bu hesaba bağlı işlemler silinmez ve "${defaultCashAccount.name}" hesabına taşınır.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Sil'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      await provider.deleteAccount(account.id);
+      _showSnack(
+        '"${account.name}" silindi, işlemler "${defaultCashAccount.name}" hesabına taşındı.',
+      );
+    }
   }
 
   Future<void> _confirmDeleteCategory(CategoryModel category) async {
@@ -81,10 +146,84 @@ class _ManagementScreenState extends State<ManagementScreen> {
     }
   }
 
+  Future<void> _deleteRuleWithUndo(RecurringRuleModel rule) async {
+    final provider = context.read<ExpenseProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final removed = await provider.deleteRecurringRule(rule.id);
+    if (removed == null || !mounted) return;
+    messenger
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('Sabit işlem silindi'),
+          action: SnackBarAction(
+            label: 'Geri Al',
+            onPressed: () => provider.restoreRecurringRule(removed),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _pickAutoBackupFolder() async {
+    final provider = context.read<ExpenseProvider>();
+    provider.suppressNextLock();
+    final uri = await provider.androidPlatformService.pickAutoBackupFolder();
+    if (!mounted) return;
+    if (uri != null && uri.isNotEmpty) {
+      await provider.setAutoBackupFolderUri(uri);
+      final written = await provider.runAutoBackupNow();
+      _showSnack(
+        written != null
+            ? 'Otomatik yedek klasörü ayarlandı ve ilk yedek alındı.'
+            : 'Otomatik yedek klasörü kaydedildi.',
+      );
+    }
+  }
+
+  Future<void> _restoreLatestAutoBackup() async {
+    final provider = context.read<ExpenseProvider>();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Otomatik Yedekten Geri Yükle'),
+        content: const Text(
+          'Mevcut tüm veriler son otomatik yerel yedekle değiştirilecek. Devam edilsin mi?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Geri Yükle'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      final snapshot = await provider.restoreLatestAutoBackup();
+      if (snapshot == null) {
+        _showSnack('Henüz otomatik yerel yedek bulunmuyor.');
+        return;
+      }
+      _showSnack(
+        '${snapshot.transactions.length} işlem ve ${snapshot.accounts.length} hesap geri yüklendi.',
+      );
+    } on FormatException catch (e) {
+      _showSnack(e.message);
+    } on Object {
+      _showSnack('Otomatik yedek okunamadı.');
+    }
+  }
+
   Future<void> _exportJson() async {
     final provider = context.read<ExpenseProvider>();
     final json = provider.exportBackupJson();
-    final dateTag = Formatters.yearMonthKey(DateTime.now());
+    final dateTag = Formatters.yearMonthKey(provider.currentNow);
+    provider.suppressNextLock();
     try {
       await BackupFileHelper.shareTextAsFile(
         content: json,
@@ -98,6 +237,25 @@ class _ManagementScreenState extends State<ManagementScreen> {
     }
   }
 
+  Future<void> _saveJsonToDevice() async {
+    final provider = context.read<ExpenseProvider>();
+    final json = provider.exportBackupJson();
+    final dateTag = Formatters.yearMonthKey(provider.currentNow);
+    provider.suppressNextLock();
+    try {
+      final uri = await BackupFileHelper.saveTextToDevice(
+        content: json,
+        fileName: 'harcama_takibi_yedek_$dateTag.json',
+        mimeType: 'application/json',
+      );
+      if (uri != null) {
+        _showSnack('JSON yedeği cihaza kaydedildi.');
+      }
+    } on Object {
+      _showSnack('Dosya kaydedilemedi. Paylaş veya kopyala seçeneğini deneyin.');
+    }
+  }
+
   Future<void> _copyJson() async {
     final json = context.read<ExpenseProvider>().exportBackupJson();
     await Clipboard.setData(ClipboardData(text: json));
@@ -106,12 +264,46 @@ class _ManagementScreenState extends State<ManagementScreen> {
 
   Future<void> _exportCsv() async {
     final provider = context.read<ExpenseProvider>();
-    final csv = provider.exportTransactionsCsv(periodOnly: false);
-    final dateTag = Formatters.yearMonthKey(DateTime.now());
+    final periodLabel = provider.selectedMonth == null
+        ? 'Seçili Dönem'
+        : Formatters.monthYear(provider.selectedMonth!);
+
+    final periodOnly = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('CSV Dışa Aktarım'),
+        content: const Text('Hangi dönemdeki işlemler dışa aktarılsın?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Vazgeç'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(periodLabel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Tüm Zamanlar'),
+          ),
+        ],
+      ),
+    );
+    if (periodOnly == null || !mounted) return;
+
+    final csv = provider.exportTransactionsCsv(periodOnly: periodOnly);
+    final dateTag = periodOnly && provider.selectedMonth != null
+        ? Formatters.yearMonthKey(provider.selectedMonth!)
+        : Formatters.yearMonthKey(provider.currentNow);
+    final fileName = periodOnly
+        ? 'harcama_takibi_$dateTag.csv'
+        : 'harcama_takibi_tum_$dateTag.csv';
+
+    provider.suppressNextLock();
     try {
       await BackupFileHelper.shareTextAsFile(
         content: csv,
-        fileName: 'harcama_takibi_$dateTag.csv',
+        fileName: fileName,
         mimeType: 'text/csv',
         subject: 'Harcama Takibi CSV Dışa Aktarım',
       );
@@ -122,6 +314,8 @@ class _ManagementScreenState extends State<ManagementScreen> {
   }
 
   Future<void> _importFromFile() async {
+    final provider = context.read<ExpenseProvider>();
+    provider.suppressNextLock();
     try {
       final raw = await BackupFileHelper.pickBackupJson();
       if (raw == null || !mounted) return;
@@ -141,7 +335,7 @@ class _ManagementScreenState extends State<ManagementScreen> {
           controller: controller,
           maxLines: 8,
           decoration: const InputDecoration(
-            hintText: '{"schemaVersion": 2, ...}',
+            hintText: '{"schemaVersion": 3, ...}',
             border: OutlineInputBorder(),
           ),
         ),
@@ -169,7 +363,7 @@ class _ManagementScreenState extends State<ManagementScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Yedeği Geri Yükle'),
         content: const Text(
-          'Mevcut işlemler, kategoriler, bütçeler ve sabit işlemler seçilen yedekle değiştirilecek. Devam edilsin mi?',
+          'Mevcut işlemler, hesaplar, kategoriler, bütçeler ve sabit işlemler seçilen yedekle değiştirilecek. Devam edilsin mi?',
         ),
         actions: [
           TextButton(
@@ -190,10 +384,12 @@ class _ManagementScreenState extends State<ManagementScreen> {
             rawJson,
           );
       _showSnack(
-        '${snapshot.transactions.length} işlem ve ${snapshot.categories.length} kategori geri yüklendi.',
+        '${snapshot.transactions.length} işlem, ${snapshot.accounts.length} hesap ve ${snapshot.categories.length} kategori geri yüklendi.',
       );
     } on FormatException catch (e) {
       _showSnack(e.message);
+    } on Object {
+      _showSnack('Yedek dosyası işlenirken beklenmeyen bir hata oluştu.');
     }
   }
 
@@ -202,9 +398,12 @@ class _ManagementScreenState extends State<ManagementScreen> {
     final palette = context.palette;
     final provider = context.watch<ExpenseProvider>();
     final rules = provider.recurringRules;
+    final accounts = provider.accounts;
     final categories = provider.categories
         .where((c) => c.kind == _categoryTab)
         .toList();
+    final isPrivacyMode = provider.isPrivacyMode;
+    final lastBackup = provider.lastAutoBackupAt;
 
     return Scaffold(
       backgroundColor: palette.background,
@@ -217,39 +416,139 @@ class _ManagementScreenState extends State<ManagementScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 48),
         children: [
-          // --- Appearance ---
-          _SectionTitle(title: 'Görünüm'),
+          // --- Appearance & Security ---
+          const _SectionTitle(title: 'Görünüm & Güvenlik'),
           const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: palette.card,
+          Material(
+            color: palette.card,
+            shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: palette.border),
+              side: BorderSide(color: palette.border),
             ),
-            child: SegmentedButton<ThemeMode>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: ThemeMode.system,
-                  label: Text('Sistem'),
-                  icon: Icon(Icons.settings_brightness_outlined, size: 18),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: SegmentedButton<ThemeMode>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(
+                        value: ThemeMode.system,
+                        label: Text('Sistem'),
+                        icon: Icon(Icons.settings_brightness_outlined, size: 18),
+                      ),
+                      ButtonSegment(
+                        value: ThemeMode.light,
+                        label: Text('Aydınlık'),
+                        icon: Icon(Icons.light_mode_outlined, size: 18),
+                      ),
+                      ButtonSegment(
+                        value: ThemeMode.dark,
+                        label: Text('Karanlık'),
+                        icon: Icon(Icons.dark_mode_outlined, size: 18),
+                      ),
+                    ],
+                    selected: {provider.themeMode},
+                    onSelectionChanged: (selection) {
+                      provider.setThemeMode(selection.first);
+                    },
+                  ),
                 ),
-                ButtonSegment(
-                  value: ThemeMode.light,
-                  label: Text('Aydınlık'),
-                  icon: Icon(Icons.light_mode_outlined, size: 18),
+                Divider(height: 1, color: palette.border),
+                SwitchListTile(
+                  secondary: Icon(
+                    Icons.visibility_off_outlined,
+                    color: palette.textSecondary,
+                  ),
+                  title: const Text('Gizlilik Modu (Tutarları Gizle)'),
+                  subtitle: const Text('Tutarları ekranlarda ve widgetta maskeler'),
+                  value: isPrivacyMode,
+                  onChanged: provider.setPrivacyMode,
                 ),
-                ButtonSegment(
-                  value: ThemeMode.dark,
-                  label: Text('Karanlık'),
-                  icon: Icon(Icons.dark_mode_outlined, size: 18),
+                Divider(height: 1, color: palette.border),
+                SwitchListTile(
+                  secondary: Icon(
+                    Icons.fingerprint,
+                    color: palette.textSecondary,
+                  ),
+                  title: const Text('Biyometrik / Cihaz Kilidi'),
+                  subtitle: const Text('Uygulama açılışında doğrulama ister'),
+                  value: provider.biometricLockEnabled,
+                  onChanged: _toggleBiometricLock,
                 ),
               ],
-              selected: {provider.themeMode},
-              onSelectionChanged: (selection) {
-                provider.setThemeMode(selection.first);
-              },
+            ),
+          ),
+
+          const SizedBox(height: 24),
+
+          // --- Accounts ---
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const _SectionTitle(title: 'Hesaplar / Cüzdanlar'),
+              TextButton.icon(
+                onPressed: () => _openAccountSheet(),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Hesap Ekle'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Material(
+            color: palette.card,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: BorderSide(color: palette.border),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (var i = 0; i < accounts.length; i++) ...[
+                  if (i > 0) Divider(height: 1, color: palette.border),
+                  ListTile(
+                    onTap: () => _openAccountSheet(existing: accounts[i]),
+                    leading: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: accounts[i].color.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        accounts[i].icon,
+                        color: accounts[i].color,
+                        size: 20,
+                      ),
+                    ),
+                    title: Text(
+                      accounts[i].name,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '${accounts[i].kind.label} · ${Formatters.currency(provider.balanceForAccount(accounts[i].id), masked: isPrivacyMode)}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textMuted,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    trailing: accounts[i].isProtectedFallback
+                        ? null
+                        : IconButton(
+                            tooltip: 'Hesabı Sil',
+                            icon: Icon(
+                              Icons.delete_outline,
+                              color: palette.textMuted,
+                            ),
+                            onPressed: () => _confirmDeleteAccount(accounts[i]),
+                          ),
+                  ),
+                ],
+              ],
             ),
           ),
 
@@ -277,7 +576,7 @@ class _ManagementScreenState extends State<ManagementScreen> {
                 border: Border.all(color: palette.border),
               ),
               child: Text(
-                'Maaş, kira veya abonelik gibi aylık sabit işlemleri buradan ekleyebilirsiniz.',
+                'Maaş, kira veya abonelik gibi haftalık, aylık ve yıllık sabit işlemleri buradan ekleyebilirsiniz.',
                 style: TextStyle(color: palette.textMuted, fontSize: 13),
               ),
             )
@@ -299,10 +598,13 @@ class _ManagementScreenState extends State<ManagementScreen> {
                         rules[i].categoryId,
                         type: rules[i].type,
                       ),
+                      accountName:
+                          provider.resolveAccount(rules[i].accountId).name,
+                      isPrivacyMode: isPrivacyMode,
                       onTap: () => _openRecurringSheet(existing: rules[i]),
                       onToggleActive: (value) =>
                           provider.toggleRecurringRuleActive(rules[i].id, value),
-                      onDelete: () => provider.deleteRecurringRule(rules[i].id),
+                      onDelete: () => _deleteRuleWithUndo(rules[i]),
                     ),
                   ],
                 ],
@@ -414,11 +716,60 @@ class _ManagementScreenState extends State<ManagementScreen> {
             clipBehavior: Clip.antiAlias,
             child: Column(
               children: [
+                SwitchListTile(
+                  secondary: Icon(Icons.backup_outlined, color: palette.accent),
+                  title: const Text('Otomatik Yerel Yedekleme'),
+                  subtitle: Text(
+                    lastBackup != null
+                        ? 'Son yedek: ${Formatters.dateTime(lastBackup)}'
+                        : 'Değişikliklerde son 7 günün yedeğini saklar',
+                  ),
+                  value: provider.autoBackupEnabled,
+                  onChanged: provider.setAutoBackupEnabled,
+                ),
+                Divider(height: 1, color: palette.border),
+                ListTile(
+                  leading: Icon(
+                    Icons.folder_outlined,
+                    color: palette.textSecondary,
+                  ),
+                  title: const Text('Harici Yedek Klasörü Seç'),
+                  subtitle: Text(
+                    provider.autoBackupFolderUri != null
+                        ? 'Otomatik kopya klasörü bağlı'
+                        : 'Android dosya klasörüne otomatik kopyala',
+                  ),
+                  trailing: provider.autoBackupFolderUri != null
+                      ? IconButton(
+                          tooltip: 'Klasör Bağlantısını Kaldır',
+                          icon: const Icon(Icons.close, size: 18),
+                          onPressed: () =>
+                              provider.setAutoBackupFolderUri(null),
+                        )
+                      : null,
+                  onTap: _pickAutoBackupFolder,
+                ),
+                Divider(height: 1, color: palette.border),
+                ListTile(
+                  leading: Icon(
+                    Icons.history_outlined,
+                    color: palette.textSecondary,
+                  ),
+                  title: const Text('Son Otomatik Yedekten Geri Yükle'),
+                  onTap: _restoreLatestAutoBackup,
+                ),
+                Divider(height: 1, color: palette.border),
                 ListTile(
                   leading: Icon(Icons.download_outlined, color: palette.accent),
                   title: const Text('JSON Yedek Al (Paylaş)'),
                   subtitle: const Text('Tüm verileri tam yedek olarak dışa aktar'),
                   onTap: _exportJson,
+                ),
+                Divider(height: 1, color: palette.border),
+                ListTile(
+                  leading: Icon(Icons.save_outlined, color: palette.accent),
+                  title: const Text('JSON Yedeği Cihaza Kaydet'),
+                  onTap: _saveJsonToDevice,
                 ),
                 Divider(height: 1, color: palette.border),
                 ListTile(
@@ -443,7 +794,7 @@ class _ManagementScreenState extends State<ManagementScreen> {
                 ListTile(
                   leading: Icon(Icons.table_chart_outlined, color: palette.accent),
                   title: const Text('CSV Dışa Aktar (Excel uyumlu)'),
-                  subtitle: const Text('Tüm işlemleri ; ayraçlı UTF-8 CSV paylaş'),
+                  subtitle: const Text('Seçili dönem veya tüm zamanlar (; ayraçlı)'),
                   onTap: _exportCsv,
                 ),
               ],
@@ -476,6 +827,8 @@ class _SectionTitle extends StatelessWidget {
 class _RecurringRuleTile extends StatelessWidget {
   final RecurringRuleModel rule;
   final CategoryModel category;
+  final String accountName;
+  final bool isPrivacyMode;
   final VoidCallback onTap;
   final ValueChanged<bool> onToggleActive;
   final VoidCallback onDelete;
@@ -483,6 +836,8 @@ class _RecurringRuleTile extends StatelessWidget {
   const _RecurringRuleTile({
     required this.rule,
     required this.category,
+    required this.accountName,
+    required this.isPrivacyMode,
     required this.onTap,
     required this.onToggleActive,
     required this.onDelete,
@@ -493,6 +848,9 @@ class _RecurringRuleTile extends StatelessWidget {
     final palette = context.palette;
     final isExpense = rule.type == TransactionType.expense;
     final modeText = rule.mode == RecurringMode.auto ? 'Otomatik' : 'Onaylı';
+    final amountText = isPrivacyMode
+        ? Formatters.maskedCurrency
+        : '${isExpense ? '-' : '+'}${Formatters.currency(rule.amount)}';
 
     return ListTile(
       onTap: onTap,
@@ -512,7 +870,7 @@ class _RecurringRuleTile extends StatelessWidget {
         ),
       ),
       subtitle: Text(
-        '${isExpense ? '-' : '+'}${Formatters.currency(rule.amount)} · Her ayın ${rule.dayOfMonth}. günü · $modeText',
+        '$amountText · ${rule.scheduleSummary()} · $accountName · $modeText',
         style: TextStyle(
           fontSize: 12,
           color: palette.textMuted,

@@ -7,6 +7,7 @@ import '../providers/expense_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/budget_bottom_sheet.dart';
+import '../widgets/period_selector.dart';
 
 class BudgetsScreen extends StatelessWidget {
   const BudgetsScreen({super.key});
@@ -27,13 +28,34 @@ class BudgetsScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _deleteWithUndo(
+    BuildContext context,
+    ExpenseProvider provider,
+    BudgetModel budget,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final removed = await provider.deleteBudget(budget.id);
+    if (removed == null || !context.mounted) return;
+    messenger
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('Bütçe kaldırıldı'),
+          action: SnackBarAction(
+            label: 'Geri Al',
+            onPressed: () => provider.restoreBudget(removed),
+          ),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final provider = context.watch<ExpenseProvider>();
     final overallBudget = provider.overallBudget;
     final categoryBudgets = provider.categoryBudgets;
-    final monthLabel = Formatters.monthYear(provider.activeBudgetMonth);
+    final isPrivacyMode = provider.isPrivacyMode;
 
     return Scaffold(
       backgroundColor: palette.background,
@@ -44,17 +66,16 @@ class BudgetsScreen extends StatelessWidget {
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
         children: [
-          Text(
-            monthLabel,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: palette.textMuted,
-            ),
+          PeriodSelector(
+            selectedMonth: provider.activeBudgetMonth,
+            fallbackMonth: provider.activeBudgetMonth,
+            onPrevious: provider.goToPreviousMonth,
+            onNext: provider.goToNextMonth,
+            showAllTimeToggle: false,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           if (overallBudget != null)
             _BudgetCard(
               title: 'Aylık Toplam Bütçe',
@@ -62,9 +83,10 @@ class BudgetsScreen extends StatelessWidget {
               iconColor: palette.accent,
               budget: overallBudget,
               spent: provider.spentForBudget(overallBudget),
+              isPrivacyMode: isPrivacyMode,
               onEdit: () =>
                   _openBudgetSheet(context, existingBudget: overallBudget),
-              onDelete: () => provider.deleteBudget(overallBudget.id),
+              onDelete: () => _deleteWithUndo(context, provider, overallBudget),
             )
           else
             Container(
@@ -153,9 +175,11 @@ class BudgetsScreen extends StatelessWidget {
                       iconColor: category.color,
                       budget: budget,
                       spent: provider.spentForBudget(budget),
+                      isPrivacyMode: isPrivacyMode,
                       onEdit: () =>
                           _openBudgetSheet(context, existingBudget: budget),
-                      onDelete: () => provider.deleteBudget(budget.id),
+                      onDelete: () =>
+                          _deleteWithUndo(context, provider, budget),
                     ),
                   );
                 },
@@ -178,6 +202,7 @@ class _BudgetCard extends StatelessWidget {
   final Color iconColor;
   final BudgetModel budget;
   final double spent;
+  final bool isPrivacyMode;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -187,6 +212,7 @@ class _BudgetCard extends StatelessWidget {
     required this.iconColor,
     required this.budget,
     required this.spent,
+    required this.isPrivacyMode,
     required this.onEdit,
     required this.onDelete,
   });
@@ -279,7 +305,7 @@ class _BudgetCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  '${Formatters.currency(spent)} / ${Formatters.currency(budget.monthlyLimit)}',
+                  '${Formatters.currency(spent, masked: isPrivacyMode)} / ${Formatters.currency(budget.monthlyLimit, masked: isPrivacyMode)}',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -289,9 +315,11 @@ class _BudgetCard extends StatelessWidget {
                 ),
               ),
               Text(
-                isExceeded
-                    ? '${Formatters.currency(spent - budget.monthlyLimit)} aşım'
-                    : '${Formatters.currency(budget.monthlyLimit - spent)} kaldı',
+                isPrivacyMode
+                    ? '%$percent'
+                    : isExceeded
+                        ? '${Formatters.currency(spent - budget.monthlyLimit)} aşım'
+                        : '${Formatters.currency(budget.monthlyLimit - spent)} kaldı',
                 style: TextStyle(
                   fontSize: 12,
                   color: isExceeded ? palette.expense : palette.textMuted,

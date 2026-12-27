@@ -52,6 +52,8 @@ void main() {
     expect(find.text('Özet'), findsOneWidget);
     expect(find.text('Bütçe'), findsOneWidget);
     expect(find.text('Yönetim'), findsOneWidget);
+    expect(find.text('Nakit'), findsOneWidget);
+    expect(find.text('Banka Hesabı'), findsOneWidget);
     expect(
       find.text('Henüz hiç işlem yok, + butonundan eklemeye başlayın.'),
       findsOneWidget,
@@ -100,10 +102,9 @@ void main() {
     await tester.tap(find.text('İşlemi Kaydet'));
     await tester.pumpAndSettle();
 
-    // Scroll down because SliverList.builder lazily builds items below the fold.
     await tester.drag(
       find.byType(CustomScrollView),
-      const Offset(0, -600),
+      const Offset(0, -650),
     );
     await tester.pumpAndSettle();
 
@@ -141,10 +142,69 @@ void main() {
     await tester.pumpAndSettle();
     await tester.drag(
       find.byType(CustomScrollView),
-      const Offset(0, -600),
+      const Offset(0, -650),
     );
     await tester.pumpAndSettle();
     expect(find.text('Süpermarket'), findsOneWidget);
+  });
+
+  testWidgets('calculator operator strip evaluates amount expression', (
+    tester,
+  ) async {
+    final provider = createLoadedProvider();
+    await provider.loadData();
+
+    await tester.pumpWidget(ExpenseTrackerApp(provider: provider));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(FloatingActionButton).first);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'İşlem Başlığı (Örn: Market)'),
+      'Kahvaltı',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Tutar (₺)'),
+      '145+80',
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('='));
+    await tester.pumpAndSettle();
+    expect(find.text('225'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('İşlemi Kaydet'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('İşlemi Kaydet'));
+    await tester.pumpAndSettle();
+
+    expect(provider.transactions.single.amount, 225);
+  });
+
+  testWidgets('privacy toggle masks displayed currency amounts', (tester) async {
+    final provider = createLoadedProvider(
+      transactions: [
+        TransactionModel(
+          id: 'p-1',
+          title: 'Maaş',
+          amount: 10000,
+          categoryId: '6',
+          date: DateTime(2026, 12, 1),
+          type: TransactionType.income,
+        ),
+      ],
+    );
+    await provider.loadData();
+
+    await tester.pumpWidget(ExpenseTrackerApp(provider: provider));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Tutarları Gizle'));
+    await tester.pumpAndSettle();
+
+    expect(provider.isPrivacyMode, isTrue);
+    expect(find.text(Formatters.maskedCurrency), findsWidgets);
   });
 
   testWidgets('switches chart tab to SpendingChart and filters by legend tap', (
@@ -183,7 +243,6 @@ void main() {
     expect(find.text('%70'), findsOneWidget);
     expect(find.text('%30'), findsOneWidget);
 
-    // Tapping Fatura legend filters transactions
     final faturaLegend = find.descendant(
       of: find.byType(SpendingChart),
       matching: find.text('Fatura'),
@@ -207,9 +266,10 @@ void main() {
     await tester.tap(find.byType(FloatingActionButton).first);
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text(Formatters.date(DateTime.now())));
+    final todayLabel = Formatters.date(DateTime(2026, 12, 26));
+    await tester.ensureVisible(find.text(todayLabel));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(Formatters.date(DateTime.now())));
+    await tester.tap(find.text(todayLabel));
     await tester.pumpAndSettle();
 
     expect(find.text('Tarih seçin'), findsOneWidget);
@@ -238,7 +298,7 @@ void main() {
     expect(provider.themeMode, ThemeMode.system);
   });
 
-  testWidgets('BudgetsScreen sets overall budget and shows warning badge', (
+  testWidgets('BudgetsScreen supports period switching, warning badge, and Undo delete', (
     tester,
   ) async {
     final provider = createLoadedProvider(
@@ -261,6 +321,7 @@ void main() {
     await tester.tap(find.text('Bütçe'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Aralık 2026'), findsOneWidget);
     await tester.tap(find.text('Aylık Bütçe Belirle'));
     await tester.pumpAndSettle();
 
@@ -272,9 +333,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Uyarı (%85)'), findsOneWidget);
+
+    await tester.tap(find.text('Kaldır'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bütçe kaldırıldı'), findsOneWidget);
+    await tester.tap(find.text('Geri Al'));
+    await tester.pumpAndSettle();
+    expect(find.text('Uyarı (%85)'), findsOneWidget);
   });
 
-  testWidgets('ManagementScreen adds custom category and recurring rule', (
+  testWidgets('ManagementScreen adds account, recurring rule, and custom category', (
     tester,
   ) async {
     final provider = createLoadedProvider();
@@ -285,6 +353,32 @@ void main() {
 
     await tester.tap(find.text('Yönetim'));
     await tester.pumpAndSettle();
+
+    // Add account
+    await tester.ensureVisible(find.text('Hesap Ekle'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hesap Ekle'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Hesap Adı (Örn: Ziraat Bankası)'),
+      'Birikim',
+    );
+    await tester.ensureVisible(
+      find.descendant(
+        of: find.byType(FilledButton),
+        matching: find.text('Hesap Ekle'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(FilledButton),
+        matching: find.text('Hesap Ekle'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(provider.accounts.any((a) => a.name == 'Birikim'), isTrue);
 
     // Add recurring rule
     await tester.ensureVisible(find.text('Ekle').first);

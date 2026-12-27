@@ -26,6 +26,18 @@ abstract final class BackupFileHelper {
     return filePath;
   }
 
+  static Future<Uri?> saveTextToDevice({
+    required String content,
+    required String fileName,
+    required String mimeType,
+  }) async {
+    return FilePicker.saveFile(
+      fileName: fileName,
+      bytes: utf8.encode(content),
+      mimeType: mimeType,
+    );
+  }
+
   static Future<String?> pickBackupJson() async {
     final picked = await FilePicker.pickFile(
       dialogTitle: 'Yedek JSON Dosyası Seç',
