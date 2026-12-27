@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../models/category_model.dart';
 import '../models/transaction_model.dart';
 import '../providers/expense_provider.dart';
+import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 
 class AddTransactionBottomSheet extends StatefulWidget {
@@ -23,6 +24,7 @@ class _AddTransactionBottomSheetState extends State<AddTransactionBottomSheet> {
   final _categoryFieldKey = GlobalKey<FormFieldState<String>>();
   late final TextEditingController _titleController;
   late final TextEditingController _amountController;
+  late final TextEditingController _noteController;
   late TransactionType _selectedType;
   String? _selectedCategoryId;
   late DateTime _selectedDate;
@@ -33,33 +35,52 @@ class _AddTransactionBottomSheetState extends State<AddTransactionBottomSheet> {
   void initState() {
     super.initState();
     final existing = widget.existingTransaction;
+    final provider = context.read<ExpenseProvider>();
+
     _titleController = TextEditingController(text: existing?.title ?? '');
     _amountController = TextEditingController(
-      text: existing != null ? existing.amount.toString() : '',
+      text: existing != null
+          ? Formatters.formatEditableAmount(existing.amount)
+          : '',
     );
+    _noteController = TextEditingController(text: existing?.note ?? '');
     _selectedType = existing?.type ?? TransactionType.expense;
-    _selectedCategoryId = existing != null
-        ? categoryById(existing.categoryId).id
-        : '1';
     _selectedDate = existing?.date ?? DateTime.now();
+
+    final available = provider.categoriesForType(_selectedType);
+    if (existing != null &&
+        available.any((c) => c.id == existing.categoryId)) {
+      _selectedCategoryId = existing.categoryId;
+    } else if (available.isNotEmpty) {
+      _selectedCategoryId = available.first.id;
+    } else {
+      _selectedCategoryId = _selectedType == TransactionType.income
+          ? fallbackIncomeCategory.id
+          : fallbackExpenseCategory.id;
+    }
   }
 
   @override
   void dispose() {
     _titleController.dispose();
     _amountController.dispose();
+    _noteController.dispose();
     super.dispose();
   }
 
   void _selectType(TransactionType type) {
     if (_selectedType == type) return;
-    final defaultCategoryId =
-        type == TransactionType.income ? '6' : '1';
+    final available = context.read<ExpenseProvider>().categoriesForType(type);
+    final nextCategoryId = available.isNotEmpty
+        ? available.first.id
+        : (type == TransactionType.income
+            ? fallbackIncomeCategory.id
+            : fallbackExpenseCategory.id);
     setState(() {
       _selectedType = type;
-      _selectedCategoryId = defaultCategoryId;
+      _selectedCategoryId = nextCategoryId;
     });
-    _categoryFieldKey.currentState?.didChange(defaultCategoryId);
+    _categoryFieldKey.currentState?.didChange(nextCategoryId);
   }
 
   Future<void> _presentDatePicker() async {
@@ -81,9 +102,13 @@ class _AddTransactionBottomSheetState extends State<AddTransactionBottomSheet> {
     if (formState == null || !formState.validate()) return;
 
     final title = _titleController.text.trim();
-    final amountText = _amountController.text.trim().replaceAll(',', '.');
-    final amount = double.parse(amountText);
-    final categoryId = _selectedCategoryId ?? fallbackCategory.id;
+    final amount = Formatters.parseAmount(_amountController.text)!;
+    final rawNote = _noteController.text.trim();
+    final note = rawNote.isEmpty ? null : rawNote;
+    final categoryId = _selectedCategoryId ??
+        (_selectedType == TransactionType.income
+            ? fallbackIncomeCategory.id
+            : fallbackExpenseCategory.id);
 
     final provider = context.read<ExpenseProvider>();
     final existing = widget.existingTransaction;
@@ -95,6 +120,8 @@ class _AddTransactionBottomSheetState extends State<AddTransactionBottomSheet> {
           categoryId: categoryId,
           date: _selectedDate,
           type: _selectedType,
+          note: note,
+          clearNote: note == null,
         ),
       );
     } else {
@@ -105,6 +132,7 @@ class _AddTransactionBottomSheetState extends State<AddTransactionBottomSheet> {
           categoryId: categoryId,
           date: _selectedDate,
           type: _selectedType,
+          note: note,
         ),
       );
     }
@@ -113,11 +141,15 @@ class _AddTransactionBottomSheetState extends State<AddTransactionBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final palette = context.palette;
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final safeBottom = MediaQuery.of(context).padding.bottom;
-    final categories = context.read<ExpenseProvider>().categories;
+    final categories =
+        context.watch<ExpenseProvider>().categoriesForType(_selectedType);
+    final effectiveCategoryId =
+        categories.any((c) => c.id == _selectedCategoryId)
+            ? _selectedCategoryId
+            : (categories.isNotEmpty ? categories.first.id : null);
 
     return Container(
       padding: EdgeInsets.only(
@@ -127,7 +159,7 @@ class _AddTransactionBottomSheetState extends State<AddTransactionBottomSheet> {
         top: 16,
       ),
       decoration: BoxDecoration(
-        color: theme.scaffoldBackgroundColor,
+        color: palette.background,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         boxShadow: [
           BoxShadow(
@@ -149,7 +181,7 @@ class _AddTransactionBottomSheetState extends State<AddTransactionBottomSheet> {
                   width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: colorScheme.outlineVariant,
+                    color: palette.border,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -160,12 +192,14 @@ class _AddTransactionBottomSheetState extends State<AddTransactionBottomSheet> {
                 children: [
                   Text(
                     _isEditing ? 'İşlemi Düzenle' : 'Yeni İşlem Ekle',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
+                      color: palette.textPrimary,
                     ),
                   ),
                   IconButton(
+                    color: palette.textSecondary,
                     icon: const Icon(Icons.close),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
@@ -178,7 +212,7 @@ class _AddTransactionBottomSheetState extends State<AddTransactionBottomSheet> {
                     child: _TypeButton(
                       title: 'Gider',
                       isSelected: _selectedType == TransactionType.expense,
-                      color: Colors.red.shade600,
+                      color: palette.expense,
                       icon: Icons.arrow_upward,
                       onTap: () => _selectType(TransactionType.expense),
                     ),
@@ -188,7 +222,7 @@ class _AddTransactionBottomSheetState extends State<AddTransactionBottomSheet> {
                     child: _TypeButton(
                       title: 'Gelir',
                       isSelected: _selectedType == TransactionType.income,
-                      color: Colors.green.shade600,
+                      color: palette.income,
                       icon: Icons.arrow_downward,
                       onTap: () => _selectType(TransactionType.income),
                     ),
@@ -205,6 +239,10 @@ class _AddTransactionBottomSheetState extends State<AddTransactionBottomSheet> {
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide(color: palette.border),
+                  ),
                 ),
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {
@@ -218,22 +256,20 @@ class _AddTransactionBottomSheetState extends State<AddTransactionBottomSheet> {
                 controller: _amountController,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
-                textInputAction: TextInputAction.done,
+                textInputAction: TextInputAction.next,
                 decoration: InputDecoration(
                   labelText: 'Tutar (₺)',
                   prefixIcon: const Icon(Icons.currency_lira),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide(color: palette.border),
+                  ),
                 ),
                 validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return 'Geçerli bir tutar girin';
-                  }
-                  final parsed = double.tryParse(
-                    value.trim().replaceAll(',', '.'),
-                  );
-                  if (parsed == null || parsed <= 0) {
+                  if (value == null || Formatters.parseAmount(value) == null) {
                     return 'Geçerli bir tutar girin';
                   }
                   return null;
@@ -242,12 +278,16 @@ class _AddTransactionBottomSheetState extends State<AddTransactionBottomSheet> {
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
                 key: _categoryFieldKey,
-                initialValue: _selectedCategoryId,
+                initialValue: effectiveCategoryId,
                 decoration: InputDecoration(
                   labelText: 'Kategori',
                   prefixIcon: const Icon(Icons.category_outlined),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(16),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide(color: palette.border),
                   ),
                 ),
                 items: categories.map((category) {
@@ -283,6 +323,10 @@ class _AddTransactionBottomSheetState extends State<AddTransactionBottomSheet> {
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(16),
                     ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide(color: palette.border),
+                    ),
                   ),
                   child: Text(
                     Formatters.date(_selectedDate),
@@ -290,7 +334,25 @@ class _AddTransactionBottomSheetState extends State<AddTransactionBottomSheet> {
                   ),
                 ),
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _noteController,
+                maxLines: 2,
+                maxLength: 140,
+                textInputAction: TextInputAction.done,
+                decoration: InputDecoration(
+                  labelText: 'Not (İsteğe bağlı)',
+                  prefixIcon: const Icon(Icons.notes_outlined),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide(color: palette.border),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
               FilledButton(
                 onPressed: _submitData,
                 style: FilledButton.styleFrom(
@@ -332,7 +394,7 @@ class _TypeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dividerColor = Theme.of(context).dividerColor;
+    final palette = context.palette;
 
     return InkWell(
       onTap: onTap,
@@ -343,19 +405,23 @@ class _TypeButton extends StatelessWidget {
           color: isSelected ? color.withValues(alpha: 0.12) : Colors.transparent,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: isSelected ? color : dividerColor,
+            color: isSelected ? color : palette.border,
             width: isSelected ? 2 : 1,
           ),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: isSelected ? color : Colors.grey, size: 20),
+            Icon(
+              icon,
+              color: isSelected ? color : palette.textMuted,
+              size: 20,
+            ),
             const SizedBox(width: 8),
             Text(
               title,
               style: TextStyle(
-                color: isSelected ? color : Colors.grey,
+                color: isSelected ? color : palette.textMuted,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
               ),
             ),

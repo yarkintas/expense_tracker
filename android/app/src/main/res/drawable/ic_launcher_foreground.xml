@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Wallet body inside safe zone (30..78) -->
+    <path
+        android:fillColor="#F7FAF8"
+        android:pathData="M34,38 L70,38 C73.3,38 76,40.7 76,44 L76,66 C76,69.3 73.3,72 70,72 L34,72 C30.7,72 28,69.3 28,66 L28,44 C28,40.7 30.7,38 34,38 Z" />
+    <!-- Top ledger accent strip -->
+    <path
+        android:fillColor="#6EE7B7"
+        android:pathData="M38,34 L66,34 C68.2,34 70,35.8 70,38 L34,38 C34,35.8 35.8,34 38,34 Z" />
+    <!-- Inner wallet clasp tab -->
+    <path
+        android:fillColor="#183A2F"
+        android:pathData="M62,50 L76,50 L76,60 L62,60 C59.2,60 57,57.8 57,55 C57,52.2 59.2,50 62,50 Z" />
+    <!-- Mint coin dot inside clasp -->
+    <path
+        android:fillColor="#6EE7B7"
+        android:pathData="M63,55 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" />
+    <!-- Subtle ledger lines -->
+    <path
+        android:fillColor="#183A2F"
+        android:fillAlpha="0.22"
+        android:pathData="M36,48 L50,48 L50,51 L36,51 Z" />
+    <path
+        android:fillColor="#183A2F"
+        android:fillAlpha="0.16"
+        android:pathData="M36,55 L46,55 L46,58 L36,58 Z" />
+</vector>

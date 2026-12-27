@@ -2,16 +2,19 @@ import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import '../models/transaction_model.dart';
+import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 
 enum ChartFilter { daily, weekly, monthly }
 
 class IncomeExpenseBarChart extends StatefulWidget {
   final List<TransactionModel> transactions;
+  final DateTime? referenceDate;
 
   const IncomeExpenseBarChart({
     super.key,
     required this.transactions,
+    this.referenceDate,
   });
 
   @override
@@ -26,14 +29,15 @@ class _IncomeExpenseBarChartState extends State<IncomeExpenseBarChart> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final incomeColor = Colors.green.shade500;
-    final expenseColor = Colors.redAccent.shade200;
+    final palette = context.palette;
+    final incomeColor = palette.chartIncome;
+    final expenseColor = palette.chartExpense;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SegmentedButton<ChartFilter>(
+          showSelectedIcon: false,
           segments: const [
             ButtonSegment(value: ChartFilter.daily, label: Text('Günlük')),
             ButtonSegment(value: ChartFilter.weekly, label: Text('Haftalık')),
@@ -43,17 +47,12 @@ class _IncomeExpenseBarChartState extends State<IncomeExpenseBarChart> {
           onSelectionChanged: (selection) {
             setState(() => _currentFilter = selection.first);
           },
-          style: SegmentedButton.styleFrom(
-            selectedBackgroundColor:
-                colorScheme.primary.withValues(alpha: 0.18),
-            selectedForegroundColor: colorScheme.primary,
-          ),
         ),
         const SizedBox(height: 24),
         SizedBox(
           height: 220,
           child: _buildChart(
-            colorScheme: colorScheme,
+            palette: palette,
             incomeColor: incomeColor,
             expenseColor: expenseColor,
           ),
@@ -72,14 +71,15 @@ class _IncomeExpenseBarChartState extends State<IncomeExpenseBarChart> {
   }
 
   Widget _buildChart({
-    required ColorScheme colorScheme,
+    required AppPalette palette,
     required Color incomeColor,
     required Color expenseColor,
   }) {
     final barGroups = <BarChartGroupData>[];
     final xLabels = <String>[];
+    final tooltipLabels = <String>[];
     var maxY = 0.0;
-    final now = DateTime.now();
+    final now = widget.referenceDate ?? DateTime.now();
     final today = _normalizeDay(now);
 
     if (_currentFilter == ChartFilter.daily) {
@@ -100,7 +100,10 @@ class _IncomeExpenseBarChartState extends State<IncomeExpenseBarChart> {
 
         maxY = math.max(maxY, math.max(income, expense));
         xLabels.add(Formatters.weekdayShort(targetDay));
-        barGroups.add(_makeGroupData(6 - i, income, expense, incomeColor, expenseColor));
+        tooltipLabels.add(Formatters.date(targetDay));
+        barGroups.add(
+          _makeGroupData(6 - i, income, expense, incomeColor, expenseColor),
+        );
       }
     } else if (_currentFilter == ChartFilter.weekly) {
       final currentWeekStart = today.subtract(Duration(days: today.weekday - 1));
@@ -122,8 +125,12 @@ class _IncomeExpenseBarChartState extends State<IncomeExpenseBarChart> {
         }
 
         maxY = math.max(maxY, math.max(income, expense));
-        xLabels.add(Formatters.dayMonthShort(weekStart));
-        barGroups.add(_makeGroupData(3 - i, income, expense, incomeColor, expenseColor));
+        final label = Formatters.dayMonthShort(weekStart);
+        xLabels.add(label);
+        tooltipLabels.add('$label haftası');
+        barGroups.add(
+          _makeGroupData(3 - i, income, expense, incomeColor, expenseColor),
+        );
       }
     } else {
       for (var i = 5; i >= 0; i--) {
@@ -144,15 +151,18 @@ class _IncomeExpenseBarChartState extends State<IncomeExpenseBarChart> {
 
         maxY = math.max(maxY, math.max(income, expense));
         xLabels.add(Formatters.monthShort(targetDate));
-        barGroups.add(_makeGroupData(5 - i, income, expense, incomeColor, expenseColor));
+        tooltipLabels.add(Formatters.monthYear(targetDate));
+        barGroups.add(
+          _makeGroupData(5 - i, income, expense, incomeColor, expenseColor),
+        );
       }
     }
 
     if (maxY == 0) maxY = 100;
-    maxY *= 1.2;
+    maxY *= 1.25;
 
     final labelStyle = TextStyle(
-      color: colorScheme.onSurfaceVariant,
+      color: palette.textMuted,
       fontSize: 10,
       fontWeight: FontWeight.w600,
     );
@@ -161,6 +171,43 @@ class _IncomeExpenseBarChartState extends State<IncomeExpenseBarChart> {
       BarChartData(
         alignment: BarChartAlignment.spaceAround,
         maxY: maxY,
+        barTouchData: BarTouchData(
+          enabled: true,
+          touchTooltipData: BarTouchTooltipData(
+            getTooltipColor: (_) => palette.heroBackground,
+            tooltipPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 6,
+            ),
+            getTooltipItem: (group, groupIndex, rod, rodIndex) {
+              final periodTitle = groupIndex >= 0 && groupIndex < tooltipLabels.length
+                  ? tooltipLabels[groupIndex]
+                  : '';
+              final kind = rodIndex == 0 ? 'Gelir' : 'Gider';
+              final color =
+                  rodIndex == 0 ? palette.heroIncome : palette.heroExpense;
+              return BarTooltipItem(
+                '$periodTitle\n',
+                TextStyle(
+                  color: palette.heroMuted,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                ),
+                children: [
+                  TextSpan(
+                    text: '$kind: ${Formatters.currency(rod.toY)}',
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
         titlesData: FlTitlesData(
           show: true,
           rightTitles: const AxisTitles(
@@ -174,11 +221,13 @@ class _IncomeExpenseBarChartState extends State<IncomeExpenseBarChart> {
               showTitles: true,
               reservedSize: 42,
               getTitlesWidget: (value, meta) {
-                if (value == 0) return const SizedBox.shrink();
+                if (value == 0 || value >= meta.max - 0.001) {
+                  return const SizedBox.shrink();
+                }
                 return Text(
                   Formatters.compact(value),
                   style: TextStyle(
-                    color: colorScheme.onSurfaceVariant,
+                    color: palette.textMuted,
                     fontSize: 10,
                   ),
                 );
@@ -206,7 +255,7 @@ class _IncomeExpenseBarChartState extends State<IncomeExpenseBarChart> {
           show: true,
           drawVerticalLine: false,
           getDrawingHorizontalLine: (value) => FlLine(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+            color: palette.border,
             strokeWidth: 1,
           ),
         ),
@@ -267,7 +316,7 @@ class _LegendDot extends StatelessWidget {
           label,
           style: TextStyle(
             fontSize: 12,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            color: context.palette.textMuted,
           ),
         ),
       ],

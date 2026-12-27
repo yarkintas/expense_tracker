@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/category_model.dart';
 import '../models/transaction_model.dart';
+import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 
 class TransactionItem extends StatelessWidget {
@@ -19,10 +20,11 @@ class TransactionItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final palette = context.palette;
     final isExpense = transaction.type == TransactionType.expense;
-    final amountColor = isExpense ? Colors.red.shade600 : Colors.green.shade600;
+    final amountColor = isExpense ? palette.expense : palette.income;
+    final hasNote =
+        transaction.note != null && transaction.note!.trim().isNotEmpty;
 
     return Dismissible(
       key: ValueKey(transaction.id),
@@ -32,20 +34,18 @@ class TransactionItem extends StatelessWidget {
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 20),
         decoration: BoxDecoration(
-          color: colorScheme.error,
+          color: palette.expense,
           borderRadius: BorderRadius.circular(16),
         ),
-        child: Icon(Icons.delete_outline, color: colorScheme.onError),
+        child: const Icon(Icons.delete_outline, color: Colors.white),
       ),
       onDismissed: (_) => onDelete(),
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         decoration: BoxDecoration(
-          color: theme.cardColor,
+          color: palette.card,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: theme.dividerColor.withValues(alpha: 0.4),
-          ),
+          border: Border.all(color: palette.border),
         ),
         child: Material(
           color: Colors.transparent,
@@ -60,21 +60,22 @@ class TransactionItem extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: category.color.withValues(alpha: 0.15),
+                      color: category.color.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Icon(category.icon, color: category.color),
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           transaction.title,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w600,
-                            fontSize: 16,
+                            fontSize: 15,
+                            color: palette.textPrimary,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -83,10 +84,22 @@ class TransactionItem extends StatelessWidget {
                         Text(
                           category.name,
                           style: TextStyle(
-                            color: colorScheme.onSurfaceVariant,
+                            color: palette.textSecondary,
                             fontSize: 12,
                           ),
                         ),
+                        if (hasNote) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            transaction.note!.trim(),
+                            style: TextStyle(
+                              color: palette.textMuted,
+                              fontSize: 12,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -98,15 +111,16 @@ class TransactionItem extends StatelessWidget {
                         '${isExpense ? '-' : '+'}${Formatters.currency(transaction.amount)}',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
-                          fontSize: 16,
+                          fontSize: 15,
                           color: amountColor,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         Formatters.date(transaction.date),
                         style: TextStyle(
-                          color: colorScheme.onSurfaceVariant,
+                          color: palette.textMuted,
                           fontSize: 12,
                         ),
                       ),
